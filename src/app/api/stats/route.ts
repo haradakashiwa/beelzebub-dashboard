@@ -1,0 +1,13 @@
+import { NextRequest, NextResponse } from "next/server"
+import { getStats } from "@/lib/server/stats-cache"
+import { RANGES, type RangeKey } from "@/lib/server/stats"
+
+export async function GET(req: NextRequest) {
+  const r = req.nextUrl.searchParams.get("range") ?? "24h"
+  const range: RangeKey = r in RANGES ? (r as RangeKey) : "24h"
+  try {
+    return NextResponse.json(await getStats(range))
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 502 })
+  }
+}

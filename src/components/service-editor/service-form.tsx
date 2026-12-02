@@ -1,0 +1,134 @@
+"use client"
+
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Label } from "@/components/ui/label"
+import { SimpleSelect } from "@/components/simple-select"
+import { LinesField, NumberField, TextAreaField, TextField, regexError } from "@/components/form-fields"
+import { useT } from "@/components/i18n"
+import { zh, type T } from "@/lib/i18n"
+import { PROTOCOLS, type ServiceConfig } from "@/lib/types"
+import { CommandFields, CommandsEditor } from "./commands-editor"
+import { PluginEditor } from "./plugin-editor"
+import { ToolsEditor } from "./tools-editor"
+
+function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+      </CardHeader>
+      <CardContent className="grid gap-4">{children}</CardContent>
+    </Card>
+  )
+}
+
+export function addressError(addr: string | undefined, t: T = zh) {
+  if (!addr) return t("必填")
+  return /^[^\s:]*:\d{1,5}$/.test(addr) ? null : t("格式应为 :端口 或 host:端口")
+}
+
+export function ServiceForm({
+  config,
+  onChange,
+  llmManaged = false,
+}: {
+  config: ServiceConfig
+  onChange: (c: ServiceConfig) => void
+  /** Model/endpoint/key/rate limit come from the global LLM settings page. */
+  llmManaged?: boolean
+}) {
+  const t = useT()
+  const set = <K extends keyof ServiceConfig>(k: K, v: ServiceConfig[K]) => onChange({ ...config, [k]: v })
+  const p = config.protocol
+  const usesLLM = config.commands?.some((c) => c.plugin === "LLMHoneypot") || !!config.plugin?.llmProvider
+  const isShell = p === "ssh" || p === "telnet"
+
+  return (
+    <div className="grid gap-4">
+      <Section title={t("基本信息")}>
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-1.5">
+            <Label>{t("协议")} <code className="text-[11px] font-normal text-muted-foreground">protocol</code></Label>
+            <SimpleSelect value={p} onChange={(v) => set("protocol", v)} options={PROTOCOLS.map((x) => ({ value: x, label: x.toUpperCase() }))} />
+          </div>
+          <TextField label={t("监听地址")} yamlKey="address" mono value={config.address} onChange={(v) => set("address", v ?? "")} placeholder=":2222" error={addressError(config.address, t)} />
+          <TextField label={t("API 版本")} yamlKey="apiVersion" mono value={config.apiVersion} onChange={(v) => set("apiVersion", v)} placeholder="v1" />
+        </div>
+        <TextField label={t("描述")} yamlKey="description" value={config.description} onChange={(v) => set("description", v)} hint={t("会写入每条事件的 Description 字段，便于在仪表盘中区分服务")} />
+      </Section>
+
+      {isShell && (
+        <Section title={t("登录与会话")} description={t("攻击者看到的主机身份与可登录的密码")}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <TextField label={t("主机名")} yamlKey="serverName" mono value={config.serverName} onChange={(v) => set("serverName", v)} placeholder="ubuntu" />
+            {p === "ssh" && (
+              <TextField label={t("SSH 版本")} yamlKey="serverVersion" mono value={config.serverVersion} onChange={(v) => set("serverVersion", v)} placeholder="OpenSSH" />
+            )}
+          </div>
+          <TextField
+            label={t("允许登录的密码")}
+            yamlKey="passwordRegex"
+            mono
+            value={config.passwordRegex}
+            onChange={(v) => set("passwordRegex", v)}
+            placeholder="^(root|123456|admin)$"
+            error={regexError(config.passwordRegex, t)}
+            hint={t("匹配成功则放行进入交互会话，否则只记录登录尝试")}
+          />
+          <NumberField label={t("会话超时（秒）")} yamlKey="deadlineTimeoutSeconds" value={config.deadlineTimeoutSeconds} onChange={(v) => set("deadlineTimeoutSeconds", v)} placeholder="60" />
+        </Section>
+      )}
+
+      {p === "tcp" && (
+        <Section title={t("TCP 设置")}>
+          <TextAreaField label={t("连接 Banner")} yamlKey="banner" rows={3} value={config.banner} onChange={(v) => set("banner", v)} hint={t("客户端连接后立即发送的内容")} />
+          <div className="grid gap-4 md:grid-cols-3">
+            <NumberField label={t("会话超时（秒）")} yamlKey="deadlineTimeoutSeconds" value={config.deadlineTimeoutSeconds} onChange={(v) => set("deadlineTimeoutSeconds", v)} />
+            <NumberField label={t("LLM 历史条数")} yamlKey="maxHistory" value={config.maxHistory} onChange={(v) => set("maxHistory", v)} placeholder="20" />
+            <div className="grid gap-1.5">
+              <Label>{t("字节编码")} <code className="text-[11px] font-normal text-muted-foreground">wireEncoding</code></Label>
+              <SimpleSelect
+                value={(config.wireEncoding as string) ?? "utf8"}
+                onChange={(v) => set("wireEncoding", v === "utf8" ? undefined : v)}
+                options={[{ value: "utf8", label: t("utf8（文本）") }, { value: "latin1", label: t("latin1（二进制）") }]}
+              />
+            </div>
+          </div>
+        </Section>
+      )}
+
+      {p === "http" && (
+        <Section title={t("HTTP 设置")} description={t("填写证书路径即启用 HTTPS")}>
+          <div className="grid gap-4 md:grid-cols-2">
+            <TextField label={t("TLS 证书")} yamlKey="tlsCertPath" mono value={config.tlsCertPath} onChange={(v) => set("tlsCertPath", v)} placeholder="/certs/cert.pem" />
+            <TextField label={t("TLS 私钥")} yamlKey="tlsKeyPath" mono value={config.tlsKeyPath} onChange={(v) => set("tlsKeyPath", v)} placeholder="/certs/key.pem" />
+          </div>
+          <LinesField label={t("可信代理")} yamlKey="trustedProxies" rows={2} value={config.trustedProxies} onChange={(v) => set("trustedProxies", v)} placeholder={"10.0.0.0/8\n127.0.0.1"} hint={t("每行一个 CIDR/IP；仅信任这些上游的 X-Forwarded-For")} />
+        </Section>
+      )}
+
+      {p === "mcp" ? (
+        <Section title={t("MCP 工具")} description={t("暴露给 AI Agent 的诱饵工具，任何调用都会被记录")}>
+          <ToolsEditor tools={config.tools ?? []} onChange={(tools) => set("tools", tools)} />
+        </Section>
+      ) : (
+        <Section title={t("响应规则")} description={p === "http" ? t("根据请求路径返回伪造页面") : t("根据攻击者输入返回伪造输出")}>
+          <CommandsEditor protocol={p} commands={config.commands ?? []} onChange={(c) => set("commands", c)} />
+        </Section>
+      )}
+
+      {p === "http" && (
+        <Section title={t("兜底响应")} description={t("没有规则命中时返回（fallbackCommand）")}>
+          <CommandFields protocol="http" withRegex={false} cmd={config.fallbackCommand ?? {}} onChange={(c) => set("fallbackCommand", c)} />
+        </Section>
+      )}
+
+      {usesLLM && p !== "mcp" && (
+        <Section title={t("LLM 插件")} description={t("为 LLMHoneypot 规则提供大模型配置（plugin）")}>
+          <PluginEditor plugin={config.plugin ?? {}} onChange={(pl) => set("plugin", pl)} managed={llmManaged} />
+        </Section>
+      )}
+    </div>
+  )
+}

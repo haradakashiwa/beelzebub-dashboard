@@ -1,0 +1,88 @@
+"use client"
+
+import { Suspense } from "react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { ActivityIcon, BellRingIcon, BrainCircuitIcon, BugIcon, LayoutDashboardIcon, ServerIcon, SettingsIcon } from "lucide-react"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from "@/components/ui/sidebar"
+import { useT } from "@/components/i18n"
+import { ThemeToggle } from "@/components/theme-toggle"
+
+const nav = [
+  { group: "监控", items: [
+    { href: "/", label: "概览", icon: LayoutDashboardIcon },
+    { href: "/events", label: "事件日志", icon: ActivityIcon },
+    { href: "/alerts", label: "告警", icon: BellRingIcon },
+  ] },
+  { group: "配置", items: [
+    { href: "/services", label: "蜜罐服务", icon: ServerIcon },
+    { href: "/llm", label: "LLM 模型", icon: BrainCircuitIcon },
+    { href: "/settings", label: "核心配置", icon: SettingsIcon },
+  ] },
+]
+
+function NavGroups({ pathname }: { pathname: string }) {
+  const t = useT()
+  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href))
+  return nav.map((g) => (
+    <SidebarGroup key={g.group}>
+      <SidebarGroupLabel>{t(g.group)}</SidebarGroupLabel>
+      <SidebarMenu>
+        {g.items.map((item) => (
+          <SidebarMenuItem key={item.href}>
+            <SidebarMenuButton isActive={isActive(item.href)} tooltip={t(item.label)} render={<Link href={item.href} />}>
+              <item.icon />
+              <span>{t(item.label)}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
+  ))
+}
+
+function ActiveNavGroups() {
+  return <NavGroups pathname={usePathname()} />
+}
+
+export function AppSidebar() {
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" render={<Link href="/" />}>
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <BugIcon className="size-4" />
+              </div>
+              <div className="grid flex-1 text-left text-sm leading-tight">
+                <span className="truncate font-semibold">Beelzebub</span>
+                <span className="truncate text-xs text-muted-foreground">Honeypot Dashboard</span>
+              </div>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        <Suspense fallback={<NavGroups pathname="" />}>
+          <ActiveNavGroups />
+        </Suspense>
+      </SidebarContent>
+      <SidebarFooter>
+        <ThemeToggle />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}

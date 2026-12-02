@@ -1,0 +1,18 @@
+import { connection, NextRequest, NextResponse } from "next/server"
+import { listServices, writeService } from "@/lib/server/config"
+import { SERVICES_DIR } from "@/lib/server/paths"
+
+export async function GET() {
+  await connection() // always read the files at request time
+  return NextResponse.json({ dir: SERVICES_DIR, services: await listServices() })
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const { file, config, raw } = await req.json()
+    await writeService(file, { config, raw }, { create: true })
+    return NextResponse.json({ ok: true, file })
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 })
+  }
+}
